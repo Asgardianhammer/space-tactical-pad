@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#03080d">
+<meta name="robots" content="noindex, nofollow">
+<title>FLEETCOM // Secure Access</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+html,body{margin:0;height:100%;background:#03080d;color:#cfe9f7;font-family:"Roboto Mono",ui-monospace,monospace}
+body{display:grid;place-items:center;background-image:linear-gradient(rgba(120,200,255,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(120,200,255,.12) 1px,transparent 1px);background-size:40px 40px}
+.box{width:min(420px,88vw);border:1px solid #4fc3ff;background:rgba(6,18,27,.92);padding:22px;box-shadow:0 0 30px rgba(79,195,255,.25);text-align:center}
+h1{margin:0;color:#4fc3ff;letter-spacing:8px;font-size:24px}
+p{color:#6f8fa3;font-size:11px;letter-spacing:2px;margin:6px 0 18px}
+input[type=password]{width:100%;box-sizing:border-box;background:#000a;border:1px solid #4fc3ff66;color:#fff;font:16px monospace;padding:12px;letter-spacing:3px;text-align:center}
+button{margin-top:12px;width:100%;min-height:46px;background:#4fc3ff;color:#001018;border:0;font:600 14px monospace;letter-spacing:4px}
+label{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:12px;font-size:11px;color:#6f8fa3}
+#msg{min-height:16px;margin-top:10px;font-size:11px;color:#ffb340;letter-spacing:1px}
+.err{color:#ff4b5c!important}
+</style>
+</head>
+<body>
+<form class="box" id="f" autocomplete="off">
+  <h1>FLEETCOM</h1>
+  <p>RESTRICTED · AUTHORIZED STAFF ONLY</p>
+  <input type="password" id="pw" placeholder="ACCESS CODE" autocomplete="current-password" required>
+  <button>UNLOCK</button>
+  <label><input type="checkbox" id="rem" checked> Remember on this device</label>
+  <div id="msg"></div>
+</form>
+<script>
+(function () {
+  const K = 'stp-access-key', msg = document.getElementById('msg');
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let payload = null;
+  async function load() {
+    if (payload) return payload;
+    const r = await fetch('app.enc', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('Package unavailable');
+    return (payload = await r.json());
+  }
+  async function keyFrom(pw, p) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(p.salt), iterations: p.iter }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+  }
+  async function open(key, p) {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.iv) }, key, b64(p.data));
+    const html = new TextDecoder().decode(plain);
+    document.open(); document.write(html); document.close();
+  }
+  async function tryStored() {
+    const raw = localStorage.getItem(K);
+    if (!raw) return;
+    try {
+      const st = JSON.parse(raw), p = await load();
+      if (st.salt !== p.salt) { localStorage.removeItem(K); return; } // password changed
+      msg.textContent = 'DECRYPTING…';
+      const key = await crypto.subtle.importKey('raw', b64(st.k), 'AES-GCM', false, ['decrypt']);
+      await open(key, p);
+    } catch (e) { localStorage.removeItem(K); msg.textContent = ''; }
+  }
+  document.getElementById('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    msg.className = ''; msg.textContent = 'VERIFYING…';
+    try {
+      const p = await load();
+      const key = await keyFrom(document.getElementById('pw').value, p);
+      try {
+        const test = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(p.iv) }, key, b64(p.data));
+        if (document.getElementById('rem').checked) {
+          const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+          localStorage.setItem(K, JSON.stringify({ salt: p.salt, k: btoa(String.fromCharCode.apply(null, raw)) }));
+        }
+        const html = new TextDecoder().decode(test);
+        document.open(); document.write(html); document.close();
+      } catch (err) { msg.className = 'err'; msg.textContent = 'ACCESS DENIED'; }
+    } catch (err) { msg.className = 'err'; msg.textContent = 'CANNOT LOAD PACKAGE. CHECK CONNECTION.'; }
+  });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  tryStored();
+})();
+</script>
+</body>
+</html>
