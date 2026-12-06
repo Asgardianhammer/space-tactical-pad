@@ -1,5 +1,5 @@
 /* Service worker: precache the app shell, cache map tiles and feed data for offline use. */
-const VERSION = 'stp-9e9109a76b';
+const VERSION = 'stp-4798158dd4';
 const SHELL = VERSION + '-shell';
 const TILES = 'stp-tiles';
 const DATA = 'stp-data';
